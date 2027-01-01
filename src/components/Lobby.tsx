@@ -1,3 +1,4 @@
+import {FaceGuide} from './Madness'
 import {strategies} from '../strategy'
 import {useState,useEffect} from 'react'
 import {Art,Table} from './Table'
@@ -20,7 +21,8 @@ const rules=[
   ['侵蝕與自省','點「進入交鋒」，選擇任意數量的進攻者。每次可讓一名安定至少 2 的人物自省，恢復安定的一半，向下取整。剛登場不能侵蝕或自省。行動後橫置，到下次清醒才能再行動。保留直立的卡可防守。'],
   ['安定與代償','點進攻者，再點己方直立的卡，一對一配對。放行時承受全部侵蝕。每次最多讓一名防守人物代償，立即支付 1 SIN 並增加 1 污染，本次安定 +3。即使達到心智上限仍完成交鋒，但 SIN 歸零會立即落敗。'],
   ['反應與結算','進攻方先反應，雙方連續放棄後，後打先結算，途中不能再出牌。修正可累加，目標消失不退費。沒有進攻時通常跳過。卡面優先於通則，禁止優先於允許。'],
-  ['污染與崩潰','完全攔截會擋住全部侵蝕。比較 ◆ 侵蝕與 ◇ 安定，較低的卡受 1 污染，平手各受 1。污染不扣 SIN，達 ○ 心智上限即崩潰入院。逐組演出，最後同時結算。'],
+  ['污染與崩潰','完全攔截會擋住全部侵蝕。比較 ◆ 侵蝕與 ◇ 安定，較低的卡受 1 污染，平手各受 1。污染不扣 SIN。異常與已翻面的人物達 ○ 心智上限即入院。逐組演出，最後同時結算。'],
+  ['精神崩潰與瘋狂','人物首次污染滿時，在整批交鋒後翻成瘋狂面，污染歸零並保留橫置狀態。翻面不算登場。清醒能力在儀式前依場上順序生效，強制侵蝕則在宣告時計算。淨化無法翻回正面。可在牌組編輯展開人物查看另一面。'],
   ['古神與低語','回合結束棄至 7 張，結算一張低語及當前古神效果，最後甦醒值 +1。效果累積，4 起當前玩家失去 1 SIN，8 起恢復量減 1，12 起雙方每次再失去 3 SIN。第 13 次低語首次套用完全甦醒。'],
   ['血潮祭典 · 加速','打出時若對手已有至少 6 枚線索，初始倒數從 2 改為 1。只在入場時判定，已在場的祭典不追溯。費用仍為 2，完成時對手失去 4 SIN。'],
   ['儀式與遺物','每方共用三格，活動階段點手牌放置。己方清醒時依入場順序觸發，儀式倒數至零自動完成並入院。遺物持續留場，同名效果可疊加。沉沒聖堂摧毀對方最先放置的儀式或遺物。'],
@@ -100,7 +102,7 @@ export function Lobby(){
           <div>{selected.role} · {selected.name}<p>{active.name}　／　{active.deck.length} 張牌</p></div>
         </div>
       </div>
-      <small className="edition">TEST　0.7.1　 ◇　 克蘇魯</small>
+      <small className="edition">TEST　0.8　 ◇　 克蘇魯</small>
     </div>:<div className={'folio '+(page==='牌組編輯'?'wide':'')}>
       <div className="folio-top"><button onClick={back}>‹ 主選單</button><h2>{page}</h2></div>
       {page==='接觸者選擇'&&<>
@@ -138,7 +140,7 @@ export function Lobby(){
           const type=c?.type??notes[name].split(' · ')[0]
           if(filter!=='全部'&&(filter==='已選'?!count:filter==='新卡'?!tides.includes(name):type!==filter))return null
           return <div className="library-row" key={name}>
-            <Art id={i<14?i:i+2}/><div><b>{name}</b><p>{costOf(name)} 費 · {c?c.type+'　◆ '+c.attack+'　◇ '+c.defense+'　○ '+c.mind:notes[name]}</p>{entry[name]&&<p>{entry[name].text}</p>}</div>
+            <Art id={i<14?i:i+2}/><div><b>{name}</b><p>{costOf(name)} 費 · {c?c.type+'　◆ '+c.attack+'　◇ '+c.defense+'　○ '+c.mind:notes[name]}</p>{entry[name]&&<p>{entry[name].text}</p>}<FaceGuide base={name}/></div>
             <button aria-label={'移除'+name} disabled={!count} onClick={()=>{edit(draft.filter((_,j)=>j!==draft.indexOf(name)));tell('')}}>−</button>
             <strong>{count}</strong>
             <button aria-label={'加入'+name} disabled={count>=3||draft.length>=40} onClick={()=>{edit([...draft,name]);tell('')}}>＋</button>

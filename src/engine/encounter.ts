@@ -1,3 +1,4 @@
+import {collapse} from '../data/madness'
 import { clash } from './combat'
 import {accepts,isReaction,reactions} from '../data/tides'
 import { heal, leave, lose, outcome, permitted } from './state'
@@ -6,6 +7,7 @@ import type { Players, Reaction, Rule, Side, Unit } from './state'
 type Phase = 'pairing' | 'compensation' | 'reaction' | 'resolving' | 'ready' | 'done' | 'over'
 type Entry = { side: Side, card: Reaction, target: Unit }
 type Options = {
+  madness?:boolean
   fullIntercept?:boolean
   awakening?: number
   window?: Rule[]
@@ -25,6 +27,7 @@ export class Encounter {
   private attacks: Unit[]
   private pending?: Unit
   private delayed?: Unit
+  readonly flips:Unit[]=[]
 
   constructor(readonly players: Players, attacks: Unit[],
     private options: Options = {}, reflection?: Reflection) {
@@ -178,7 +181,10 @@ export class Encounter {
     const result = outcome(this.players)
     for (const p of this.players) {
       for (const c of [...p.field]) {
-        if (c === this.delayed || c.pollution >= c.mind) leave(p, c)
+        if (c === this.delayed || c.pollution >= c.mind) {
+          if(this.options.madness&&collapse(c))this.flips.push(c)
+          else leave(p,c)
+        }
       }
     }
     if (!result && this.pending && active.field.includes(this.pending)) this.restore(this.pending)

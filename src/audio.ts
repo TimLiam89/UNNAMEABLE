@@ -1,6 +1,6 @@
 import type {Strike} from './duel'
 
-export type Cue = 'card'|'sweep'|'impact'|'taint'|'whisper'|'awaken'|'blood'
+export type Cue = 'card'|'sweep'|'impact'|'taint'|'whisper'|'awaken'|'blood'|'madness'
 type Entry = {action:string,phase:string,awakening:number}
 export function turnSounds(entries:Entry[],initial:number){
   let level=initial
@@ -164,6 +164,17 @@ class Soundscape {
         v(t,.29,3900,690,.44,.035,-.25,'air',.7)
         v(t+.09,.26,190,66,.4,.006,0,'triangle')
         v(t+.1,.13,1300,250,.55,.003,.2,'air')
+        break
+      case 'madness':
+        // Inward breath, glass splitting at the turn, then a submerged double pulse.
+        v(t,.62,250,4100,.42,.42,-.48,'air',1.4)
+        v(t,.6,1600,300,.29,.38,.52,'air',4)
+        for(const [i,f] of [1720,2354,3221,5102].entries()){
+          v(t+.43+i*.018,.85,f,f*.7,.075,.003,i%2?.55:-.55)
+        }
+        v(t+.43,1.1,152,32,.62,.007)
+        v(t+.83,.75,95,42,.4,.021)
+        v(t+.48,1.75,970,190,.42,.15,.26,'air',3)
         break
       case 'blood':
         // Rising surf, two pulses and a fading metallic resonance.

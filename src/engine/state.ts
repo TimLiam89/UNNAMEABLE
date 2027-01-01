@@ -5,6 +5,7 @@ export function permitted(base: boolean, rules: Rule[] = []) {
 }
 
 export interface Unit {
+  original?:string
   name: string
   type: string
   attack: number
@@ -35,7 +36,7 @@ export function leave(owner: Player, card: Unit) {
   const index = owner.field.indexOf(card)
   if (index < 0) throw Error('卡牌不在場上')
   owner.field.splice(index, 1)
-  owner.asylum.push({ ...card, pollution: 0, tapped: false, fresh: false })
+  owner.asylum.push(card.original??{ ...card, pollution: 0, tapped: false, fresh: false })
 }
 
 export function lose(owner: Player, amount: number) {

@@ -35,7 +35,7 @@ function run(base,trial=false){
       const seed=base+j*1000+k
       const styles=[strategies[k%3],strategies[(Math.floor(k/3)+k+j)%3]]
       for(const first of [0,1])for(const arthur of [0,1]){
-        const g=new Duel(rng(seed),arthur===0?'亞瑟':'伊萊亞斯',decks[a],{opponent:decks[b],first},styles).game
+        const g=new Duel(rng(seed),arthur===0?'亞瑟':'伊萊亞斯',decks[a],{opponent:decks[b],first,v071:true},styles).game
         assert.equal(g.phase,'終局')
         assert.ok(g.fullIntercept&&g.places.length===3&&ways.includes(g.victory))
         const w=g.winner==='draw'?-1:[a,b][g.winner]

@@ -11,6 +11,8 @@ import {Explore} from './Explore'
 import type {Site} from '../data/locations'
 import {Clash} from './Clash'
 import {sound,turnSounds} from '../audio'
+import {Breakdown,FaceGuide,MadArt,type Turnover} from './Madness'
+import {forced,reverse} from '../data/madness'
 import {Mixer} from './Mixer'
 
 const names=[...catalogue.slice(0,14),'亞瑟','伊萊亞斯',...catalogue.slice(14)]
@@ -36,6 +38,8 @@ export function Table({contact,deck,home,strategy,opponent}:{opponent:string[],s
   const rival=contact==='亞瑟'?'伊萊亞斯':'亞瑟'
   const [,render]=useState(0)
   const [site,selectSite]=useState<Site>()
+  const [flip,setFlip]=useState<Turnover>()
+  const finishFlip=useRef<()=>void>(()=>{})
   const [step,setStep]=useState(-1)
   const [surge,notifySurge]=useState('')
   useLayoutEffect(()=>{
@@ -53,6 +57,8 @@ export function Table({contact,deck,home,strategy,opponent}:{opponent:string[],s
   }
   useLayoutEffect(()=>{
     const root=document.querySelector('main')!
+    const atlas=new Image()
+    atlas.src='./madness.png'
     d.stepTurns=true
     root.inert=true
     void deal(root,'opening').finally(()=>{root.inert=false})
@@ -69,11 +75,27 @@ export function Table({contact,deck,home,strategy,opponent}:{opponent:string[],s
         const start=d.game.history.length
         const resolving=d.game.stage==='ready'&&d.attacks.length>0
         root.inert=true
+        const beforeFlip=new Set(d.game.seats.flatMap(x=>x.field.filter(c=>c.original)))
         action()
         const entries=d.game.history.slice(start)
+        if(entries.some(e=>e.action.startsWith('瘋狂翻面'))){
+          for(const [i,seat] of d.game.seats.entries())for(const card of seat.field){
+            if(!card.original||beforeFlip.has(card))continue
+            sound.cue('madness')
+            await new Promise<void>(done=>{
+              const timer=setTimeout(done,3200)
+              finishFlip.current=()=>{clearTimeout(timer);done()}
+              flushSync(()=>setFlip({card,owner:i?'電腦':'你'}))
+            })
+            flushSync(()=>setFlip(undefined))
+          }
+        }
         const triggered=entries.filter(h=>h.action.startsWith('血潮加速'))
         if(triggered.length)notifySurge((triggered[0].seat?'電腦':'你')+' · 血潮祭典加速'+(triggered.length>1?' × '+triggered.length:'')+'　倒數 2 → 1')
-        for(const h of entries)if(/^(血潮加速|調查 |完成 |遺物 )/.test(h.action))d.report.unshift((h.seat?'電腦':'你')+' · '+h.action)
+        for(const h of entries){
+          if(h.action.startsWith('瘋狂翻面'))d.report.unshift(h.action)
+          else if(/^(瘋狂能力|血潮加速|調查 |完成 |遺物 )/.test(h.action))d.report.unshift((h.seat?'電腦':'你')+' · '+h.action)
+        }
         const cues=turnSounds(entries,initial)
         const whispers=entries.filter(h=>h.action.startsWith('低語 ')).map(h=>h.action)
         let delay=0
@@ -127,7 +149,7 @@ export function Table({contact,deck,home,strategy,opponent}:{opponent:string[],s
     }
   }
   const g=d.game,p=d.human, s=g.stage, over=g.winner!==null
-  const discard=g.phase==='結束', pair=s==='pairing', comp=s==='compensation', rx=s==='reaction'
+  const discard=g.phase==='結束'&&!g.actor&&p.hand.length>7, pair=s==='pairing', comp=s==='compensation', rx=s==='reaction'
   const need=p.hand.length-7
   const sources=g.history.flatMap((e,i)=>{
     const prior=g.history[i-1]
@@ -148,7 +170,7 @@ export function Table({contact,deck,home,strategy,opponent}:{opponent:string[],s
     pair?'點攻擊者，再點己方直立卡。配對即擋住全部傷害，未配對會直擊。':
     comp?'可跳過。代償支付 1 SIN、污染 +1、安定 +3。剩 1 SIN 時會落敗。':
     rx?d.reaction?'點己方場上的目標套用「'+d.reaction+'」。':'可打出反應牌，或放棄反應。':
-    d.declaring?'點己方卡選擇侵蝕，也能選一人自省。未選的卡保留防守。':
+    d.declaring?p.field.some(forced)?'偏執警探必須出擊，每名失去 1 SIN。仍可選擇其他單位。':'點己方卡選擇侵蝕，也能選一人自省。未選的卡保留防守。':
     p.hand.some(n=>d.canPlay(n))?'點亮起的手牌出牌。新登場的卡下回合才能侵蝕。':'可保留認知用於反應，或派直立單位探索地點。'
   function row(enemy:boolean){
     const side=enemy?d.bot:p
@@ -166,13 +188,13 @@ export function Table({contact,deck,home,strategy,opponent}:{opponent:string[],s
         const block=d.attacks.findIndex(a=>d.blocks.get(a)===c)
         const can=!over && (enemy?pair&&attack>=0:
           site?g.canSearch(c,site):pair?!c.tapped:comp?block>=0&&c.type==='人物':rx?!!d.reaction&&d.targets.includes(c):d.declaring&&!c.tapped&&!c.fresh)
-        return <div key={i+c.name} className={"piece "+(c.tapped?"spent ":"")+(c.pollution?"tainted":"")}>
+        return <div key={i+c.name} title={c.original?reverse.get(c.original)?.text:undefined} className={"piece "+(c.original?"insane ":"")+(c.tapped?"spent ":"")+(c.pollution?"tainted":"")}>
           <button disabled={!can} onClick={()=>run(()=>{
               if(site){g.investigate(c,site);selectSite(undefined);sound.cue('card')}
               else d.choose(c)
             })}
             className={d.focus===c?'focus':attack>=0||block>=0||d.reflect===c?'selected':''}>
-            <Art id={names.indexOf(c.name)}/><small>{attack>=0?'侵蝕 '+(attack+1):block>=0?'安定 '+(block+1):d.reflect===c?'自省':c.tapped?'已行動':c.fresh?'登場':c.type}</small>
+            {c.original?<MadArt base={c.original}/>:<Art id={names.indexOf(c.name)}/>}<small>{c.original?'狂 · ':''}{attack>=0?'侵蝕 '+(attack+1):block>=0?'安定 '+(block+1):d.reflect===c?'自省':c.tapped?'已行動':c.fresh?'登場':c.type}</small>
             <strong>{c.name}</strong>{stats(c)}
           </button>
           {!enemy&&can&&d.declaring&&c.type==='人物'&&c.defense>=2&&
@@ -184,6 +206,10 @@ export function Table({contact,deck,home,strategy,opponent}:{opponent:string[],s
         牌庫 <span data-count="deck">{side.deck.length}</span>
       </div>
     </section>
+    {side.field.some(c=>c.original)&&<div className="supports">
+      <b>{enemy?'敵方':'己方'} · 瘋狂</b>
+      {side.field.map((c,i)=>c.original&&<FaceGuide key={i+c.name} base={c.original} open/>)}
+    </div>}
     {side.supports.length>0&&<div className="supports">
       <b>{enemy?'敵方':'己方'} · {side.supports.length}/3</b>
       {side.supports.map((card,i)=><div key={i+card.name} className={card.accelerated?"blood-active":""}>
@@ -194,7 +220,7 @@ export function Table({contact,deck,home,strategy,opponent}:{opponent:string[],s
   }
   function stats(c:Unit){return <span className="stats"><b>◆ {c.attack}</b><b>◇ {c.defense}</b><b>○ {c.pollution}/{c.mind}</b></span>}
   const restart=()=>{notifySurge('');selectSite(undefined);sound.level(0);sound.start();reset(create())}
-  return <><Mixer/>{surge&&<div role="status" className="blood-notice">{surge}</div>}{step>=0&&<button className="pause-clash" onClick={togglePause}>{paused?'繼續結算':'暫停結算'}</button>}<main>
+  return <><Mixer/>{flip&&<Breakdown event={flip} front={<Art id={names.indexOf(flip.card.original!)}/>} done={()=>finishFlip.current()}/>}{surge&&<div role="status" className="blood-notice">{surge}</div>}{step>=0&&<button className="pause-clash" onClick={togglePause}>{paused?'繼續結算':'暫停結算'}</button>}<main>
     <header><i>✧</i><strong>UNNAMEABLE</strong><small>不可名狀之物</small>
       <div className="round">第 {g.turn} 回合</div><button onClick={()=>{if(confirm('離開後將結束本局，返回主選單？'))home()}}>主選單</button><button onClick={()=>{if(confirm('放棄本局並重新洗牌？'))restart()}}>重新開局</button></header>
     <div className="mobile-god">克蘇魯　·　甦醒 {g.awakening} / 12 <small>{g.peek(0)??"深海的低語"}</small></div>
@@ -234,9 +260,12 @@ export function Table({contact,deck,home,strategy,opponent}:{opponent:string[],s
       <div className="meter"><div style={{width:Math.min(100,g.awakening/12*100)+'%'}}/></div>
       <p>{["每回合結束，揭開一張低語。","每次低語後，當前玩家失去 1 SIN。","夢囈持續，所有恢復量減少 1。","躁動持續，雙方額外失去 3 SIN。"][Math.min(3,Math.floor(g.awakening/4))]}</p>
       {g.peek(0)&&<p className="vision">直覺 · 下一張低語<br/>{g.peek(0)}</p>}
-      <p>勝利目標 · 對手 SIN 歸零、12 線索後揭露真相，或完成 3 次儀式。</p><h3>近期紀錄</h3>{d.report.slice(0,4).map((x,i)=><p key={i}>{x}</p>)}
+      <p>勝利目標 · 對手 SIN 歸零、12 線索後揭露真相，或完成 3 次儀式。</p><details><summary>瘋狂卡面與能力</summary>
+      {[...new Set(g.seats.flatMap(x=>x.field.map(c=>c.original??c.name).filter(n=>reverse.has(n))))].map(n=><FaceGuide base={n} key={n}/>)}
+      <p>人物第一次污染滿時翻面，第二次入院。異常直接入院。</p></details>
+      <h3>近期紀錄</h3>{d.report.slice(0,4).map((x,i)=><p key={i}>{x}</p>)}
       <details><summary>完整對局紀錄</summary>{g.history.slice().reverse().map((x,i)=><p key={i}>{x.turn} · {x.seat?'電腦回合':'你的回合'} · {x.action}　{x.sin.join(' / ')}</p>)}</details>
-      <details><summary>玩法與試玩規則</summary><p>勝利條件為對手 SIN 歸零、集滿 12 線索後花 2 認知揭露真相，或完成 3 次儀式。每回合可選一處地點並橫置一名符合安定要求的非新登場單位，調查花 1 認知。</p><p>每回合補滿認知，上限逐次增加至 8。侵蝕後無法在對手回合防守。自省恢復安定的一半，向下取整。比較侵蝕與安定，敗者受 1 污染，平手雙方各受 1。完全攔截後不扣 SIN，污染達心智上限時退場。未攔截才會直擊。代償另付 1 SIN。</p>
+      <details><summary>玩法與試玩規則</summary><p>勝利條件為對手 SIN 歸零、集滿 12 線索後花 2 認知揭露真相，或完成 3 次儀式。每回合可選一處地點並橫置一名符合安定要求的非新登場單位，調查花 1 認知。</p><p>每回合補滿認知，上限逐次增加至 8。侵蝕後無法在對手回合防守。自省恢復安定的一半，向下取整。比較侵蝕與安定，敗者受 1 污染，平手雙方各受 1。完全攔截後不扣 SIN，人物污染第一次達心智上限時翻成瘋狂面，污染歸零，再次達上限時入院。異常直接入院。未攔截才會直擊。代償另付 1 SIN。</p>
       <p>甦醒值 4 起當前玩家每次低語後扣 1，8 起恢復量減 1。血之契約、深呼吸及低語為試玩內容。伊萊亞斯每回合首次主動支付 SIN 獲得 1 認知。</p></details>
     </aside></div>
     {over&&<div className="veil"><article><Art id={g.winner===0?portrait:g.winner===1?29-portrait:10}/><h1>{g.winner==='draw'?'雙雙沉淪':g.winner===0?'你贏了':'電腦勝利'}</h1><b>{g.victory}</b><p>線索　你 {p.clues} ｜ 電腦 {d.bot.clues}<br/>完成儀式　你 {p.rituals} ｜ 電腦 {d.bot.rituals}</p><p>{d.lastClash.map((line,i)=><small style={{display:'block'}} key={i}>{line}</small>)}</p><p>{recent.join("　")}</p><p>第 {g.turn} 回合　你 {p.sin} ｜ 電腦 {d.bot.sin}</p><button onClick={home}>主選單</button> <button className="gold" onClick={restart}>再玩一局</button></article></div>}

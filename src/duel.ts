@@ -1,3 +1,4 @@
+import {forced,warning} from './data/madness'
 import {planCard,planCombat,pairUnits,type Strategy} from './strategy'
 import {allUnits as cards,accepts,isReaction,reactions,spells,spellMap,tides,costOf} from './data/tides'
 import { Match } from './engine/match'
@@ -44,9 +45,9 @@ export class Duel {
     return this.attacks.map((a,i)=>{
       const d=this.blocks.get(a)
       const r=g.forecast(a,d)
-      const result=(c:Unit,n:number)=>(c===a?'攻方 ':'守方 ')+c.name+' 污染 +'+n+'（'+(c.pollution+n)+'/'+c.mind+'）'+(c.pollution+n>=c.mind?' 崩潰':'')
+      const result=(c:Unit,n:number)=>(c===a?'攻方 ':'守方 ')+c.name+' 污染 +'+n+'（'+(c.pollution+n)+'/'+c.mind+'）'+(c.pollution+n>=c.mind?' '+warning(c):'')
       const details=[r.counter?result(a,r.counter):'',d&&r.taint?result(d,r.taint):'',
-        d&&d.pollution>=d.mind?d.name+' 代償後崩潰':''].filter(Boolean)
+        d&&d.pollution>=d.mind?d.name+' 代償後'+warning(d):''].filter(Boolean)
       const label=(i+1)+' · '+a.name+' ◆'+r.attack+' → '+(d?d.name+' ◇'+r.defense:'直擊'+(g.actor?'你':'電腦'))
       const effect=d?'攔截 · SIN 0　'+details.join('、'):'直擊 · SIN −'+r.damage
       return {...r,side:g.actor,from:g.seats[g.actor].field.indexOf(a),
@@ -65,13 +66,13 @@ export class Duel {
 
   readonly routes:ReturnType<typeof route>[]
   constructor(random = Math.random, contact:Contact='亞瑟', deck=starter,
-    private simulation?:{opponent:string[],first:0|1,legacy?:boolean,classic?:boolean,v06?:boolean}, private styles:[Strategy,Strategy]=['進攻型','進攻型'],
+    private simulation?:{opponent:string[],first:0|1,legacy?:boolean,classic?:boolean,v06?:boolean,v071?:boolean}, private styles:[Strategy,Strategy]=['進攻型','進攻型'],
     opponent?:string[]) {
     const rival=simulation?.opponent??opponent??(deck.some(n=>tides.includes(n))?balancedTide:starter)
     this.routes=[route(deck),route(rival)]
     this.game = new Match({
       decks:[deck,rival], first:simulation?.first??0, contacts:[contact,contact==='亞瑟'?'伊萊亞斯':'亞瑟'], order:'shuffle',random,
-      rules:{ exploration:!simulation?.legacy&&!simulation?.classic&&!simulation?.v06,fullIntercept:!simulation?.legacy&&!simulation?.classic,secondBonus:!simulation?.legacy,secondCognition:0,extraCognition:'uncapped',reflection:'declare',
+      rules:{ madness:!simulation?.legacy&&!simulation?.classic&&!simulation?.v06&&!simulation?.v071,exploration:!simulation?.legacy&&!simulation?.classic&&!simulation?.v06,fullIntercept:!simulation?.legacy&&!simulation?.classic,secondBonus:!simulation?.legacy,secondCognition:0,extraCognition:'uncapped',reflection:'declare',
         god:'combined',emptyDraw:3,recycle:true,redraw:true },
       extra:spells,
       whispers:[
@@ -135,6 +136,7 @@ export class Duel {
       g.compensate(c)
       this.advance()
     } else if(this.declaring){
+      if(forced(c))return
       if(this.reflect===c) this.reflect=undefined
       if(this.attacks.includes(c)) this.attacks=this.attacks.filter(a=>a!==c)
       else this.attacks.push(c)
@@ -144,6 +146,7 @@ export class Duel {
     const g=this.game
     if(g.phase==='活動'){
       if(!this.declaring && this.human.field.some(c=>!c.tapped&&!c.fresh)){
+        this.attacks=this.human.field.filter(forced)
         this.declaring=true
         return
       }
@@ -183,7 +186,7 @@ export class Duel {
       if(this.game.winner!==null)return
     }
     const plan=planCombat(this.game,this.styles[this.game.actor])
-    this.attacks=plan.attacks
+    this.attacks=[...new Set([...plan.attacks,...p.field.filter(forced)])]
     this.game.declare(this.attacks,plan.reflect)
     this.focus=this.attacks[0]
   }

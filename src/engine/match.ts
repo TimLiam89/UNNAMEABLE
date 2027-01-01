@@ -1,3 +1,4 @@
+import {forced} from '../data/madness'
 import {allUnits as cards,entry,reactions} from '../data/tides'
 import { Encounter } from './encounter'
 import {locations,clueGoal,revealCost,ritualGoal,type Site} from '../data/locations'
@@ -35,6 +36,7 @@ export type Settings = {
     secondBonus?: boolean
     fullIntercept?: boolean
     exploration?: boolean
+    madness?:boolean
     secondCognition: number
     extraCognition: 'capped' | 'uncapped'
     reflection: 'declare' | 'afterCombat'
@@ -169,6 +171,33 @@ export class Match {
     }
   }
   peek(s: Side) { return s === this.active && this.phase !== '終局' ? this.viewed : undefined }
+  private madnessWake(c:Unit){
+    const [p,q]=this.local
+    const clue=()=>{this.me.clues=Math.min(clueGoal,this.me.clues+1)}
+    switch(c.original){
+      case '報社記者':clue();lose(p,1);break
+      case '精神科醫師':
+        for(const unit of p.field)if(unit!==c)unit.pollution=Math.max(0,unit.pollution-1)
+        lose(p,1);break
+      case '大學教授':lose(p,1);this.drawExtra(1);break
+      case '神祕學調查員':p.cognition+=2;lose(p,2);break
+      case '狂熱信徒':lose(p,1);lose(q,1);break
+      case '深海祭司':{
+        const ritual=p.supports.find(x=>x.type==='儀式')
+        if(!ritual?.delay||ritual.delay<2)return
+        ritual.delay--;lose(p,1);break
+      }
+      case '守燈人':lose(q,1);heal(p,1,this.level);break
+      case '密考學者':
+        if(!p.supports.some(x=>x.type==='儀式'))return
+        clue();p.cognition++;break
+      case '沉船潛水員':
+        if(this.seats[other(this.actor)].clues<6)return
+        lose(q,2);break
+      default:return
+    }
+    this.log('瘋狂能力 · '+c.name)
+  }
   wake() {
     this.require('清醒')
     const arthur = this.config.contacts[this.actor] === '亞瑟'
@@ -184,6 +213,10 @@ export class Match {
       this.log('後攻補償 +1 認知')
     }
     for (const c of p.field) { c.tapped = false; c.fresh = false }
+    for(const c of p.field){
+      if(c.original)this.madnessWake(c)
+      if(this.winner!==null)return this.advance('瘋狂結算','終局')
+    }
     for(const card of [...p.supports]){
       if(this.winner!==null) break
       if(card.delay!==undefined){
@@ -330,8 +363,14 @@ export class Match {
 
   declare(attacks: Unit[], reflect?: Unit, options: Omit<NonNullable<ConstructorParameters<typeof Encounter>[2]>, 'awakening'> = {}) {
     this.require('活動')
-    this.battle = new Encounter(this.local,attacks,{...options,fullIntercept:this.config.rules.fullIntercept,awakening:this.level},
+    if(this.me.field.some(c=>forced(c)&&!attacks.includes(c)))throw Error('偏執警探必須侵蝕')
+    this.battle = new Encounter(this.local,attacks,{...options,madness:this.config.rules.madness,fullIntercept:this.config.rules.fullIntercept,awakening:this.level},
       reflect && {unit:reflect,timing:this.config.rules.reflection})
+    for(const c of attacks)if(c.original==='老練的警探'){
+      lose(this.me,1)
+      this.log('瘋狂能力 · 偏執警探')
+      if(this.winner!==null)break
+    }
     this.advance('宣告侵蝕 '+attacks.length+(reflect?'、自省':''),'交鋒')
   }
   private combat() {
@@ -364,6 +403,9 @@ export class Match {
     const before=this.seats.map(p=>p.sin)
     const result = this.combat().finish()
     for(const line of details)this.log(line,before)
+    for(const c of this.battle!.flips){
+      this.log('瘋狂翻面 · '+(this.seats[0].field.includes(c)?'你':'電腦')+' · '+c.original+' → '+c.name,before)
+    }
     this.battle = undefined
     this.advance('交鋒結算','結束')
     if (this.phase==='結束') {

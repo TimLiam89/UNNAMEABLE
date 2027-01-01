@@ -1,0 +1,23 @@
+.mad-portrait{position:relative;overflow:hidden;isolation:isolate}
+.mad-portrait{container-type:size}
+.art.mad-portrait>div{position:absolute;inset:50% auto auto 50%;width:max(100cqw,100cqh);height:max(100cqw,100cqh);transform:translate(-50%,-50%) scale(1.025)}
+.turnover .art{container-type:size}
+.turnover .art>div{position:absolute;inset:50% auto auto 50%;width:max(100cqw,100cqh);height:max(100cqw,100cqh);transform:translate(-50%,-50%) scale(1.04)}
+.piece.insane button:not(.tiny){background:linear-gradient(135deg,#774778,#2a101e,#411630);border-color:#ed91be;box-shadow:0 0 17px #c3438185}
+.piece.insane strong,.piece.insane small{color:#ffd1ec;background:#410d2c}
+.piece.insane.spent .art{filter:brightness(.82)}
+.face-guide{color:#e9bfdc;text-align:left;font-size:13px;margin:6px 0}
+.face-guide summary{cursor:pointer;color:#ffc2dc}
+.face-guide>div{display:flex;gap:9px;align-items:center;padding:6px;background:#260e21;border-left:2px solid #e39aba}
+.face-guide .mad-portrait{width:70px;height:70px;flex:none}
+.breakdown{position:fixed;z-index:95;inset:0;background:radial-gradient(ellipse,#5c124ac9,#041017ee 70%);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px;perspective:1100px}
+.inscription{letter-spacing:.35em;color:#ffcede;font-weight:bold;font-size:clamp(16px,3vw,24px);text-shadow:0 0 18px #ff6ea7}
+.turnover{position:relative;transform-style:preserve-3d;width:min(300px,82vw,48vh);aspect-ratio:2/3;transform:rotateY(180deg);animation:fracture 1.05s cubic-bezier(.35,.01,.2,1)}
+.turnover>div{position:absolute;inset:0;backface-visibility:hidden;background:linear-gradient(145deg,#362e1a,#081818 66%);border:2px solid #ebc78a;box-shadow:0 10px 42px #000;display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px;border-radius:12px;text-align:center}
+.turnover>div+div{transform:rotateY(180deg);border-color:#ffb2c9;background:linear-gradient(145deg,#5e153e,#170f20 75%);box-shadow:0 0 40px #dc438368,inset 0 0 0 5px #581536}
+.turnover .art{width:100%;min-height:0;flex:1;border-radius:6px}
+.turnover b{font-size:clamp(16px,3vh,24px);letter-spacing:.12em;color:#ffe0af}
+.turnover span{font-size:clamp(12px,2vh,16px)}
+.turnover strong{color:#ffbbdc}
+@keyframes fracture{0%{transform:translateY(20px) rotateY(0) scale(.8)}24%{transform:rotateY(0) scale(1)}48%{transform:rotateY(87deg) scale(1.09)}76%{transform:rotateY(188deg)}100%{transform:rotateY(180deg)}}
+@media(max-height:520px){.turnover{width:200px;height:68vh}.turnover>div{gap:1px}.breakdown{gap:5px}}
