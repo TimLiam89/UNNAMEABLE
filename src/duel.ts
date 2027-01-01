@@ -18,6 +18,18 @@ for(const [i,n] of ['魂燈水母','裂顎海鰻','守燈人','沉船潛水員',
   const removed=['沉沒聖堂','紫晶顱骨','赤月碎裂','凝視深淵'][Math.floor(i/2)]
   balancedTide[balancedTide.indexOf(removed)]=n
 }
+function build(list:string[],last:string[]){
+  return [...list.flatMap(n=>[n,n,n]),...last.flatMap(n=>[n,n])]
+}
+export const inquiry=build(['報社記者','守燈人','老練的警探','密考學者','精神科醫師','大學教授','沉船潛水員','神祕學調查員','拒絕理解','深呼吸'],['淨潮','沉沒聖堂','迷航羅盤','守夜燭陣','蝕日之環'])
+inquiry[inquiry.indexOf('沉沒聖堂')]='禁書殘頁'
+export const covenant=build(['血潮祭典','守夜燭陣','凝視深淵','報社記者','狂熱信徒','守燈人','密考學者','沉船潛水員','禁書殘頁','老練的警探'],['深淵屏障','魂燈水母','迷航羅盤','沉沒聖堂','深呼吸'])
+export const presets:Record<string,string[]>={'阿卡姆檔案':starter,'霧城調查局':inquiry,'深淵聖約':covenant,'深潮密儀 0.5':balancedTide}
+export function route(deck:string[]){
+  if(deck.filter(n=>spellMap.get(n)?.type==='儀式').length>=7)return '儀式'
+  if(deck.filter(n=>['密考學者','大學教授','精神科醫師'].includes(n)).length>=7)return '調查'
+  return '戰鬥'
+}
 export type Contact='亞瑟'|'伊萊亞斯'
 export function validDeck(deck:unknown):deck is string[]{
   return Array.isArray(deck)&&deck.length===40&&deck.every(n=>
@@ -25,7 +37,22 @@ export function validDeck(deck:unknown):deck is string[]{
 }
 export type Strike = {side:number, from:number, to:number, blocked:boolean, taint:number, counter:number}
 export class Duel {
-  onStrike?: (batch: Strike[]) => void
+  lastClash:string[]=[]
+  get strikes(){
+    const g=this.game
+    if(!g.stage||g.winner!==null)return []
+    return this.attacks.map((a,i)=>{
+      const d=this.blocks.get(a)
+      const r=g.forecast(a,d)
+      const result=(c:Unit,n:number)=>(c===a?'攻方 ':'守方 ')+c.name+' 污染 +'+n+'（'+(c.pollution+n)+'/'+c.mind+'）'+(c.pollution+n>=c.mind?' 崩潰':'')
+      const details=[r.counter?result(a,r.counter):'',d&&r.taint?result(d,r.taint):'',
+        d&&d.pollution>=d.mind?d.name+' 代償後崩潰':''].filter(Boolean)
+      const label=(i+1)+' · '+a.name+' ◆'+r.attack+' → '+(d?d.name+' ◇'+r.defense:'直擊'+(g.actor?'你':'電腦'))
+      const effect=d?'攔截 · SIN 0　'+details.join('、'):'直擊 · SIN −'+r.damage
+      return {...r,side:g.actor,from:g.seats[g.actor].field.indexOf(a),
+        to:d?g.seats[1-g.actor].field.indexOf(d):-1,blocked:!!d,label,effect}
+    })
+  }
   game: Match
   attacks: Unit[] = []
   blocks = new Map<Unit,Unit>()
@@ -36,12 +63,15 @@ export class Duel {
   declaring = false
   report: string[] = []
 
+  readonly routes:ReturnType<typeof route>[]
   constructor(random = Math.random, contact:Contact='亞瑟', deck=starter,
-    private simulation?:{opponent:string[],first:0|1,legacy?:boolean}, private styles:[Strategy,Strategy]=['進攻型','進攻型'],
+    private simulation?:{opponent:string[],first:0|1,legacy?:boolean,classic?:boolean,v06?:boolean}, private styles:[Strategy,Strategy]=['進攻型','進攻型'],
     opponent?:string[]) {
+    const rival=simulation?.opponent??opponent??(deck.some(n=>tides.includes(n))?balancedTide:starter)
+    this.routes=[route(deck),route(rival)]
     this.game = new Match({
-      decks:[deck,simulation?.opponent??opponent??(deck.some(n=>tides.includes(n))?balancedTide:starter)], first:simulation?.first??0, contacts:[contact,contact==='亞瑟'?'伊萊亞斯':'亞瑟'], order:'shuffle',random,
-      rules:{ secondBonus:!simulation?.legacy,secondCognition:0,extraCognition:'uncapped',reflection:'declare',
+      decks:[deck,rival], first:simulation?.first??0, contacts:[contact,contact==='亞瑟'?'伊萊亞斯':'亞瑟'], order:'shuffle',random,
+      rules:{ exploration:!simulation?.legacy&&!simulation?.classic&&!simulation?.v06,fullIntercept:!simulation?.legacy&&!simulation?.classic,secondBonus:!simulation?.legacy,secondCognition:0,extraCognition:'uncapped',reflection:'declare',
         god:'combined',emptyDraw:3,recycle:true,redraw:true },
       extra:spells,
       whispers:[
@@ -130,8 +160,24 @@ export class Duel {
 
   private computer(){
     const p=this.game.seats[this.game.actor]
+    const g=this.game,goal=this.routes[g.actor]
+    if(g.places.length&&goal!=='戰鬥'){
+      if(g.canReveal)return g.revealTruth()
+      const plans=p.field.flatMap(c=>g.places.filter(s=>g.canSearch(c,s)).map(site=>({
+        c,site,score:site.clues*5-site.cost+(site.effect==='抽 1 張'?2:0)-c.attack*.2+
+          (goal==='儀式'&&site.effect==='搜尋首張儀式'?20:0)
+      }))).sort((a,b)=>b.score-a.score)
+      const best=plans[0]
+      if(best&&p.clues<12&&(goal==='調查'||best.site.effect==='搜尋首張儀式'||best.site.effect==='抽 1 張')){
+        g.investigate(best.c,best.site)
+        if(g.winner!==null)return
+        if(g.canReveal)return g.revealTruth()
+      }
+    }
     while(p.cognition>0){
-      const n=planCard(this.game,this.styles[this.game.actor])
+      const priority=g.places.length&&goal==='儀式'&&p.supports.length<3
+        ?p.hand.find(n=>spellMap.get(n)?.type==='儀式'&&costOf(n)<=p.cognition):undefined
+      const n=priority??planCard(this.game,this.styles[this.game.actor])
       if(!n) break
       this.game.play(n)
       if(this.game.winner!==null)return
@@ -144,9 +190,9 @@ export class Duel {
   // The table may pause automatic play at a turn boundary or after a draw.
   stepTurns=false
   continueTurn(){
-    if(this.stepTurns) this.advance()
+    if(this.stepTurns) this.advance(this.game.stage==='ready')
   }
-  private advance(){
+  private advance(release=false){
     const g=this.game
     while(g.winner===null){
       const defender=g.seats[1-g.actor]
@@ -168,7 +214,7 @@ export class Duel {
       } else if(g.stage==='compensation'){
         const valid=[...this.blocks].filter(([,d])=>d.type==='人物')
         if(!this.simulation && g.actor && valid.length) return
-        const choice=valid.find(([a,d])=>a.attack>d.defense)
+        const choice=valid.find(([a,d])=>a.attack>d.defense && (!g.fullIntercept || (a.attack<d.defense+3 && d.pollution+1<d.mind)))
         g.compensate(defender.sin>1?choice?.[1]:undefined)
       } else if(g.stage==='reaction'){
         if(g.priority===0&&!this.simulation){
@@ -187,18 +233,16 @@ export class Duel {
         }
       } else if(g.stage==='resolving') g.resolve()
       else if(g.stage==='ready'){
-        const targets=this.attacks.map(a=>this.blocks.get(a))
-        const from=this.attacks.map(a=>g.seats[g.actor].field.indexOf(a))
-        const to=targets.map(c=>c?g.seats[1-g.actor].field.indexOf(c):-1)
-        const {losses,changes}=g.finish()
-        if(this.attacks.length) this.onStrike?.(this.attacks.map((a,i)=>({
-          side:g.actor,from:from[i],to:to[i],blocked:!!targets[i],
-          taint:targets[i]?changes.get(targets[i]!)??0:0,counter:changes.get(a)??0
-        })))
-        if(this.attacks.length) this.report.unshift('交鋒　你 −'+losses[g.actor]+' ／ 電腦 −'+losses[1-g.actor])
+        const fighting=this.attacks.length>0
+        if(this.stepTurns&&fighting&&!release)return
+        const lines=this.simulation?[]:this.strikes.map(x=>x.label+'　'+x.effect)
+        const {losses}=g.finish(lines)
+        if(fighting)this.lastClash=lines
+        if(fighting)this.report.unshift(losses[1]?'直擊　'+(g.actor?'你':'電腦')+' SIN −'+losses[1]:'完全攔截　雙方 SIN 不變')
         this.attacks=[]
         this.blocks.clear()
         this.reflect=this.focus=undefined
+        if(this.stepTurns&&fighting)return
       } else if(g.phase==='結束'){
         if(!this.simulation && !g.actor && this.human.hand.length>7) return
         g.end(g.seats[g.actor].hand.slice(7).map((_,i)=>i+7))

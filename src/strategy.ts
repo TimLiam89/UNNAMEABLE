@@ -52,7 +52,10 @@ export function planCombat(g:Match,style:Strategy){
   const risk=q.field.reduce((v,c)=>v+c.attack,0)
   const defensive=style==='防守型'
   const pressure=ready.reduce((v,c)=>v+c.attack,0)
-  const unblocked=pressure-q.field.filter(c=>!c.tapped).reduce((v,c)=>v+c.defense,0)
+  const blockers=q.field.filter(c=>!c.tapped).length
+  const unblocked=g.fullIntercept
+    ? ready.map(c=>c.attack).sort((a,b)=>b-a).slice(blockers).reduce((v,n)=>v+n,0)
+    : pressure-q.field.filter(c=>!c.tapped).reduce((v,c)=>v+c.defense,0)
   if(unblocked>=q.sin)return {attacks:ready,reflect:undefined}
   const keep=defensive?Math.min(2,Math.ceil(risk/6)):Number(risk>=p.sin||g.awakening>=10&&risk>0)
   const held=ready.slice().sort((a,b)=>(b.defense-b.attack)-(a.defense-a.attack))

@@ -82,6 +82,7 @@ header strong{display:none}.round{margin-right:auto}
 .ai-pick button{font-size:14px;margin:6px 3px 0;padding:7px 14px}
 .ai-pick button[aria-pressed=true]{background:#c9a46b;color:#101b19}
 .ai-pick+.profile{margin-top:14px}
-.ai-pick select{font:inherit;background:#071719;color:#efd6a9;border:1px solid var(--edge);padding:5px 12px}
-.title-panel .subtitle:after{content:"v0.5";background:none;transform:none;font:14px Georgia;letter-spacing:.1em}
+.ai-pick label{display:block;margin:5px 0}
+.ai-pick select{max-width:70%;font:inherit;background:#071719;color:#efd6a9;border:1px solid var(--edge);padding:5px 12px}
+.title-panel .subtitle:after{content:"v0.7.1";background:none;transform:none;font:14px Georgia;letter-spacing:.1em}
 @media(max-height:830px){.title-panel nav{margin-top:18px;gap:7px}.title-panel nav button{height:46px}.title-screen{padding-block:15px}.title-panel{padding-top:0}}

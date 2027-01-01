@@ -1,14 +1,15 @@
 import type {Strike} from './duel'
 
-export type Cue = 'card'|'sweep'|'impact'|'taint'|'whisper'|'awaken'
+export type Cue = 'card'|'sweep'|'impact'|'taint'|'whisper'|'awaken'|'blood'
 type Entry = {action:string,phase:string,awakening:number}
 export function turnSounds(entries:Entry[],initial:number){
   let level=initial
   const cues:Cue[]=[]
   for(const e of entries){
+    if(e.action.startsWith('血潮加速')) cues.push('blood')
     if(e.action.includes('打出 ')) cues.push('card')
     if(e.action.startsWith('代償 ')) cues.push('taint')
-    if(e.phase==='低語'){
+    if(e.phase==='低語' && e.action.startsWith('低語')){
       cues.push('whisper')
       if(Math.min(3,Math.floor(e.awakening/4))>Math.min(3,Math.floor(level/4))) cues.push('awaken')
       level=e.awakening
@@ -163,6 +164,16 @@ class Soundscape {
         v(t,.29,3900,690,.44,.035,-.25,'air',.7)
         v(t+.09,.26,190,66,.4,.006,0,'triangle')
         v(t+.1,.13,1300,250,.55,.003,.2,'air')
+        break
+      case 'blood':
+        // Rising surf, two pulses and a fading metallic resonance.
+        v(t,.72,175,2350,.42,.32,-.3,'air',1.4)
+        for(const offset of [.26,.52]){
+          v(t+offset,.56,128,42,.61,.012)
+          v(t+offset,.44,640,110,.27,.018,.26,'air',1)
+        }
+        v(t+.51,1.75,612,493,.13,.02,.32,'triangle')
+        v(t+.51,1.72,617,499,.09,.018,-.32)
         break
       case 'sweep':
         v(t,.49,180,3200,.45,.34,-.3,'air',1)

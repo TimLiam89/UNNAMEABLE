@@ -6,6 +6,7 @@ import type { Players, Reaction, Rule, Side, Unit } from './state'
 type Phase = 'pairing' | 'compensation' | 'reaction' | 'resolving' | 'ready' | 'done' | 'over'
 type Entry = { side: Side, card: Reaction, target: Unit }
 type Options = {
+  fullIntercept?:boolean
   awakening?: number
   window?: Rule[]
   missingBlocker?: 'direct' | 'cancel'
@@ -133,6 +134,18 @@ export class Encounter {
     return { ...entry, applied }
   }
 
+  forecast(a:Unit,d?:Unit){
+    const value=(unit:Unit,stat:'attack'|'defense')=>this.stack.reduce((v,e)=>{
+      const r=reactions[e.card]
+      return v+(e.target===unit&&r.stat===stat?r.amount:0)
+    },this.stats(unit)[stat])
+    const attack=value(a,'attack'), defense=d?value(d,'defense'):null
+    const r=clash(attack,defense,this.options.fullIntercept)
+    return {attack,defense,damage:r.damage,
+      counter:Math.min(r.attackerPollution,a.mind-a.pollution),
+      taint:d?Math.min(r.defenderPollution,d.mind-d.pollution):0}
+  }
+
   finish() {
     this.require('ready')
     const [active, defending] = this.players
@@ -141,7 +154,7 @@ export class Encounter {
     const add = (side: Side, card: Unit, amount: number) => {
       const actual = Math.min(amount, card.mind - card.pollution)
       changes.set(card, actual)
-      losses[side] += actual
+      if(!this.options.fullIntercept)losses[side] += actual
     }
     for (const a of this.attacks) {
       if (!active.field.includes(a)) {
@@ -154,9 +167,9 @@ export class Encounter {
         if (this.options.missingBlocker === 'cancel') continue
         d = undefined
       }
-      const r = clash(this.stats(a).attack, d ? this.stats(d).defense : null)
-      add(0, a, r.attackerPollution)
-      if (d) add(1, d, r.defenderPollution)
+      const r = this.forecast(a,d)
+      add(0, a, r.counter)
+      if (d) add(1, d, r.taint)
       losses[1] += r.damage
     }
     // 所有配對先算完，再一次更新，避免途中判勝。

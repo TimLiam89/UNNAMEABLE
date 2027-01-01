@@ -5,20 +5,24 @@ import {Mixer} from './Mixer'
 import {key,load,writeSlot,type Profile} from '../profiles'
 import {costOf,entry,tides} from '../data/tides'
 import {sound} from '../audio'
-import {catalogue,notes,starter,units,validDeck,tideDeck,balancedTide} from '../duel'
+import {route,presets,catalogue,notes,starter,units,validDeck,tideDeck,balancedTide} from '../duel'
 
 const contacts=[
   {name:'亞瑟',role:'私家偵探',skill:'直覺',text:'每個自己的回合開始時，查看下一張古神低語。'},
   {name:'伊萊亞斯',role:'邪教祭司',skill:'虔誠',text:'每回合第一次主動支付 SIN 時獲得 1 點認知。污染與代償不觸發。'}
 ] as const
 const rules=[
+  ['三條勝利路線','讓對手 SIN 歸零，或集滿 12 線索並在活動時花 2 認知揭露真相，或完成 3 次儀式。同名儀式也計入，遺物和被摧毀的儀式不計。儀式路線需在牌組中放入儀式卡。揭露真相是獨立行動，不必打出同名反應牌。'],
+  ['地點探索','雙方共用 3 個地點，調查後補上下一處。每個己方活動階段可調查一次。先選地點，再選安定符合門檻、未橫置且非本回合登場的單位。調查會橫置，不能同時侵蝕或留守。調查花 1 認知，若會使 SIN 歸零就不能前往。'],
+  ['預組策略','阿卡姆檔案以侵蝕突破。霧城調查局用高安定單位調查，最後記得保留 2 認知。深淵聖約可從沉沒教堂搜尋儀式，等倒數結束才算完成。沉沒聖堂可摧毀對手最早的支援。'],
   ['勝負與開局','雙方各有 30 SIN，歸零立即落敗。同一批結算使雙方歸零時平手。每副牌 40 張，同名最多 3 張。起手 5 張，試玩版牌組有一費單位時起手保證至少一張，你先攻。'],
   ['清醒與活動','重置己方卡牌並補滿認知。首回合 1 點，此後每個自己的回合增加 1，上限 8。後攻在自己的第 1、3 個清醒階段各額外獲得 1 認知，基本上限不變。先攻首回合跳抽，其餘回合抽 1 張。點手牌支付費用，場上可放 5 名人物或異常。剩餘認知可留給反應。'],
   ['侵蝕與自省','點「進入交鋒」，選擇任意數量的進攻者。每次可讓一名安定至少 2 的人物自省，恢復安定的一半，向下取整。剛登場不能侵蝕或自省。行動後橫置，到下次清醒才能再行動。保留直立的卡可防守。'],
-  ['安定與代償','點進攻者，再點己方直立的卡，一對一配對。放行時承受全部侵蝕。每次最多讓一名防守人物代償，立即增加 1 污染，本次安定 +3。即使達到心智上限仍完成交鋒，但 SIN 歸零會立即落敗。'],
+  ['安定與代償','點進攻者，再點己方直立的卡，一對一配對。放行時承受全部侵蝕。每次最多讓一名防守人物代償，立即支付 1 SIN 並增加 1 污染，本次安定 +3。即使達到心智上限仍完成交鋒，但 SIN 歸零會立即落敗。'],
   ['反應與結算','進攻方先反應，雙方連續放棄後，後打先結算，途中不能再出牌。修正可累加，目標消失不退費。沒有進攻時通常跳過。卡面優先於通則，禁止優先於允許。'],
-  ['污染與崩潰','◆ 侵蝕大於 ◇ 安定時，防守方損失差額，防守卡受 1 污染。侵蝕較低則只有進攻卡受 1 污染。平手各受 1。每點實際污染扣 1 SIN，達 ○ 心智上限即崩潰入院，超額忽略。所有配對同時結算。'],
+  ['污染與崩潰','完全攔截會擋住全部侵蝕。比較 ◆ 侵蝕與 ◇ 安定，較低的卡受 1 污染，平手各受 1。污染不扣 SIN，達 ○ 心智上限即崩潰入院。逐組演出，最後同時結算。'],
   ['古神與低語','回合結束棄至 7 張，結算一張低語及當前古神效果，最後甦醒值 +1。效果累積，4 起當前玩家失去 1 SIN，8 起恢復量減 1，12 起雙方每次再失去 3 SIN。第 13 次低語首次套用完全甦醒。'],
+  ['血潮祭典 · 加速','打出時若對手已有至少 6 枚線索，初始倒數從 2 改為 1。只在入場時判定，已在場的祭典不追溯。費用仍為 2，完成時對手失去 4 SIN。'],
   ['儀式與遺物','每方共用三格，活動階段點手牌放置。己方清醒時依入場順序觸發，儀式倒數至零自動完成並入院。遺物持續留場，同名效果可疊加。沉沒聖堂摧毀對方最先放置的儀式或遺物。'],
   ['本機試玩裁定','自省於宣告時恢復，古神扣血合併結算。空抽扣 3 SIN，低語耗盡重新洗牌，額外認知可超過上限。深呼吸、血之契約與低語內容供試玩。']
 ]
@@ -75,7 +79,7 @@ export function Lobby(){
     if(page==='牌組編輯'&&dirty&&!confirm('捨棄尚未儲存的牌組變更？'))return
     go('主選單')
   }
-  if(page==='開始遊戲')return <Table contact={profile.contact} deck={active.deck} strategy={profile.strategy} opponent={profile.opponent==='阿卡姆檔案'?starter:balancedTide} home={back}/>
+  if(page==='開始遊戲')return <Table contact={profile.contact} deck={active.deck} strategy={profile.strategy} opponent={presets[profile.opponent]} home={back}/>
   return <div className="lobby">
     {temporary&&<p role="alert">瀏覽器儲存空間不可用，本次選擇僅保留到重新整理。</p>}
     {page==='主選單'?<div className="title-screen">
@@ -85,7 +89,9 @@ export function Lobby(){
         <nav>{pages.map((name,i)=><button key={name} className={i===0?'gold':''} onClick={()=>go(name)}>
           <span aria-hidden="true">{['✦','◉','▤','✧','⚙'][i]}</span>{name}<i>›</i>
         </button>)}</nav>
-        <div className="ai-pick"><label>電腦牌組　<select value={profile.opponent} onChange={e=>save({opponent:e.target.value})}><option>深潮密儀 0.5</option><option>阿卡姆檔案</option></select></label>
+        <div className="ai-pick"><label>你的牌組　<select value={profile.active} onChange={e=>save({active:Number(e.target.value)})}>
+          {profile.slots.map((slot,i)=><option key={i} value={i}>{slot.name} · {route(slot.deck)}</option>)}
+        </select></label><label>電腦牌組　<select value={profile.opponent} onChange={e=>save({opponent:e.target.value})}>{Object.entries(presets).map(([name,deck])=><option key={name} value={name}>{name} · {route(deck)}</option>)}</select></label>
           <div>{strategies.map(strategy=><button key={strategy} aria-pressed={strategy===profile.strategy}
             onClick={()=>save({strategy})}>{strategy}</button>)}</div>
           <p>{profile.strategy==='進攻型'?'優先高侵蝕單位，全力進攻。':profile.strategy==='防守型'?'保留安定與反應資源，利用自省續戰。':'優先布置儀式與遺物，保留侵蝕反應。'}</p>
@@ -94,7 +100,7 @@ export function Lobby(){
           <div>{selected.role} · {selected.name}<p>{active.name}　／　{active.deck.length} 張牌</p></div>
         </div>
       </div>
-      <small className="edition">TEST　0.5　 ◇　 克蘇魯</small>
+      <small className="edition">TEST　0.7.1　 ◇　 克蘇魯</small>
     </div>:<div className={'folio '+(page==='牌組編輯'?'wide':'')}>
       <div className="folio-top"><button onClick={back}>‹ 主選單</button><h2>{page}</h2></div>
       {page==='接觸者選擇'&&<>
@@ -116,8 +122,7 @@ export function Lobby(){
         </div>
         <p>切換後立即套用。改名後按「另存新牌組」保留原版，按「儲存牌組」則更新目前存檔。</p>
         <div className="templates">載入草稿
-          <button onClick={()=>{edit(starter);tell('')}}>阿卡姆檔案</button>
-          <button onClick={()=>{edit(balancedTide);tell('')}}>深潮密儀 0.5</button>
+          {Object.entries(presets).map(([name,deck])=><button key={name} onClick={()=>{edit(deck);tell('')}}>{name}</button>)}
           <button onClick={()=>{edit(tideDeck);tell('')}}>原版展示</button>
         </div>
         <p>同名最多 3 張。先按 − 移出一張，再按 ＋ 補入另一張。◆ 侵蝕　◇ 安定　○ 心智</p>

@@ -1,0 +1,31 @@
+.destination .threshold{color:#ffb194;font-weight:bold}
+.blood-active,.hand .blood-ready{box-shadow:inset 0 0 24px #9d182f88,0 0 12px #f44254aa!important;border:1px solid #ff8971!important}
+.supports .blood-active{padding:5px 8px;border-radius:6px;background:#470e1add;color:#ffceac}
+.hand .blood-ready span{color:#ffd0a2;background:#561623}
+.blood-notice{position:fixed;pointer-events:none;z-index:41;top:9%;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;text-align:center;background:linear-gradient(105deg,#180912,#751631,#180912);border-block:1px solid #ffb888;box-shadow:0 0 38px #9c001899;color:#ffe3c2;padding:12px 24px;font-weight:bold;animation:bloodrise .48s ease-out}
+@keyframes bloodrise{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}
+.objectives{color:#f5cd85;font-weight:600}
+.explore{display:grid;grid-template-columns:1.2fr repeat(3,1fr);gap:8px;margin-top:10px;color:#e4d5ae}
+.expedition,.destination{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:9px 12px;background:#071819ed;font-size:13px}
+.expedition b,.destination strong{color:#ffe6ab;font: bold 16px Georgia,"Microsoft JhengHei",serif}
+.expedition small{color:#8bdccb}
+.expedition .alert{color:#ff9986}
+.expedition button{background:#e0c486;color:#0a1918;font-weight:bold;padding:5px}
+.expedition button:disabled{opacity:.6}
+.destination{position:relative;isolation:isolate;overflow:hidden;text-align:left;padding:8px 10px;background:linear-gradient(125deg,#04141b 24%,#184549);border-color:#b39963}
+.place1,.place4{background:linear-gradient(125deg,#180f1a 24%,#60383c)}
+.place3,.place5{background:linear-gradient(125deg,#0c1121 24%,#40385a)}
+.destination svg{position:absolute;right:0;bottom:-3px;width:40%;height:100%;fill:#030e13;z-index:-1;opacity:.75}
+.destination circle{fill:#dbbf884a}
+.destination span{color:#8aeddc}
+.destination small{font-size:12px;color:#ffdfa7}
+.destination>*{text-shadow:0 1px 4px #000}
+.destination:disabled{opacity:.74;filter:saturate(.6)}
+.destination[aria-pressed=true]{outline:2px solid #7bffda;box-shadow:inset 0 0 24px #56c3ab59}
+@media(max-width:950px){
+ .explore{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ .expedition{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;gap:7px;align-items:center;padding:5px}
+ .destination{font-size:11px;padding:5px}
+ .destination strong{font-size:13px}
+ .destination small{font-size:11px}
+}

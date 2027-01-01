@@ -1,6 +1,7 @@
 import {allUnits as cards,entry,reactions} from '../data/tides'
 import { Encounter } from './encounter'
-import { lose, outcome, player, whisper } from './state'
+import {locations,clueGoal,revealCost,ritualGoal,type Site} from '../data/locations'
+import { heal, lose, outcome, player, whisper } from './state'
 import type { Players, Side, Unit, Reaction } from './state'
 
 type Pair<T> = [T, T]
@@ -15,6 +16,8 @@ export type ExtraCard = {
   effect?: Effect
   complete?: Effect
   delay?: number
+  accelerateAt?:number
+  accelerated?:boolean
   draw?: number
   completeDraw?: number
   bonus?: number
@@ -30,6 +33,8 @@ export type Settings = {
   extra?: ExtraCard[]
   rules: {
     secondBonus?: boolean
+    fullIntercept?: boolean
+    exploration?: boolean
     secondCognition: number
     extraCognition: 'capped' | 'uncapped'
     reflection: 'declare' | 'afterCombat'
@@ -44,7 +49,7 @@ export type Settings = {
 type Log = { turn: number, seat: Side, phase: Phase, action: string, sin: number[], awakening: number }
 
 function seat(deck: string[], cognition: number) {
-  return { ...player([],30,cognition), deck, turns: 0, limit: 0,
+  return { ...player([],30,cognition), deck, clues:0, rituals:0, searched:false, turns: 0, limit: 0,
     paid: false }
 }
 function other(s: Side): Side { return s === 0 ? 1 : 0 }
@@ -58,6 +63,10 @@ export class Match {
   readonly seats: Pair<ReturnType<typeof seat>>
   readonly history: Log[] = []
   readonly resolved: Whisper[] = []
+  private sites:Site[]=[]
+  private objective?:'揭露真相'|'禁忌儀式'
+  get places(){return this.sites.slice(0,3)}
+  get victory(){return this.objective??(this.winner==='draw'?'雙雙沉淪':this.winner!==null?'精神崩潰':null)}
   private pile: Whisper[]
   private battle?: Encounter
   private current: Phase = '清醒'
@@ -87,6 +96,7 @@ export class Match {
     this.seats = [make(0),make(1)]
     this.pile = this.ordered(config.whispers)
     for (const p of this.seats) p.hand.push(...p.deck.splice(0,5))
+    if(r.exploration)this.sites=this.ordered([...locations])
     this.log('開局')
   }
 
@@ -102,6 +112,7 @@ export class Match {
     return copy
   }
 
+  get fullIntercept(){return this.config.rules.fullIntercept===true}
   get turn() { return this.number }
   get awakening() { return this.level }
   get actor() { return this.active }
@@ -115,13 +126,13 @@ export class Match {
     const result = outcome(this.seats)
     if (result === 'attacker') return 0
     if (result === 'defender') return 1
-    return result
+    return result??(this.objective?this.active:null)
   }
   private get me() { return this.seats[this.active] }
   private get local(): Players { return [this.me,this.seats[other(this.active)]] }
-  private log(action: string) {
+  private log(action: string, sin=this.seats.map(p=>p.sin)) {
     this.history.push({turn:this.turn, seat:this.actor, phase:this.phase, action,
-      sin:this.seats.map(p=>p.sin), awakening:this.level})
+      sin, awakening:this.level})
   }
   private require(phase: Phase) {
     if (this.current !== phase || this.winner !== null) throw Error('目前階段不可執行')
@@ -165,6 +176,7 @@ export class Match {
     this.viewed = arthur ? this.pile[0].name : undefined
     for (const p of this.seats) p.paid = false
     const p = this.me
+    p.searched=false
     p.limit = Math.min(++p.turns,8)
     p.cognition = p.limit
     if(this.config.rules.secondBonus && (this.turn===2 || this.turn===6)){
@@ -182,6 +194,7 @@ export class Match {
         this.log('遺物 '+card.name)
       }
     }
+    if(this.objective)return this.advance('禁忌儀式完成','終局')
     this.hooks('start')
     this.advance('清醒','抽牌')
   }
@@ -197,9 +210,58 @@ export class Match {
   private drawExtra(count=0){
     for(let i=0;i<count && this.winner===null;i++){
       const name=this.me.deck.shift()
-      if(name===undefined)lose(this.me,this.config.rules.emptyDraw)
+      if(name===undefined){
+        lose(this.me,this.config.rules.emptyDraw)
+        if(this.fullIntercept)this.log('額外抽牌・牌庫耗盡')
+      }
       else this.me.hand.push(name)
     }
+  }
+  canSearch(c:Unit,site:Site){
+    return this.phase==='活動'&&this.winner===null&&!this.me.searched&&this.places.includes(site)
+      &&this.me.field.includes(c)&&!c.tapped&&!c.fresh&&c.defense>=site.need&&this.me.sin>site.cost&&this.me.cognition>=1
+  }
+  investigate(c:Unit,site:Site){
+    if(!this.canSearch(c,site))throw Error('無法調查此地點')
+    const p=this.me
+    p.cognition--
+    p.searched=true
+    c.tapped=true
+    const gain=Math.min(site.clues,clueGoal-p.clues)
+    p.clues+=gain
+    this.sites.splice(this.sites.indexOf(site),1)
+    this.sites.push(site)
+    lose(p,site.cost)
+    let effect:string=site.effect
+    switch(site.effect){
+      case '抽 1 張':this.drawExtra(1);break
+      case '恢復 2 SIN':{
+        const before=p.sin
+        heal(p,2,this.level)
+        effect='恢復 '+(p.sin-before)+' SIN'
+        break
+      }
+      case '調查者淨化 1':
+        if(c.pollution)c.pollution--
+        else effect='無污染'
+        break
+      case '搜尋首張儀式':{
+        const i=p.deck.findIndex(n=>this.config.extra?.some(x=>x.name===n&&x.type==='儀式'))
+        if(i>=0)p.hand.push(...p.deck.splice(i,1))
+        else effect='牌庫沒有儀式'
+      }
+    }
+    this.advance('調查 '+c.name+' → '+site.name+'，線索 +'+gain+'，'+effect,'活動')
+  }
+  get canReveal(){
+    return !!this.config.rules.exploration&&this.phase==='活動'&&this.winner===null
+      &&this.me.clues>=clueGoal&&this.me.cognition>=revealCost
+  }
+  revealTruth(){
+    if(!this.canReveal)throw Error('尚未符合揭露條件')
+    this.me.cognition-=revealCost
+    this.objective='揭露真相'
+    this.advance('消耗 2 認知，揭露真相','終局')
   }
   play(name: string) {
     this.require('活動')
@@ -216,7 +278,8 @@ export class Match {
     p.cognition -= cost
     if (sin) {
       lose(p,sin)
-      if (!p.sin) return this.advance('支付 SIN 致死','活動')
+      if (!p.sin) return this.advance(name+' 支付 SIN 致死','活動')
+      if(this.fullIntercept)this.log(name+'・支付費用')
       if (!p.paid && this.config.contacts[this.actor]==='伊萊亞斯') {
         if (this.config.rules.extraCognition==='uncapped' || p.cognition<p.limit) p.cognition++
       }
@@ -229,7 +292,16 @@ export class Match {
     }
     if (extra) {
       if (extra.type==='事件') p.asylum.push(name)
-      else p.supports.push({...extra})
+      else {
+        const placed={...extra}
+        const clues=this.seats[other(this.actor)].clues
+        if(placed.accelerateAt!==undefined&&clues>=placed.accelerateAt&&placed.delay===2){
+          placed.delay=1
+          placed.accelerated=true
+        }
+        p.supports.push(placed)
+        if(placed.accelerated)this.log('血潮加速 · 對手 '+clues+' 線索 · 倒數 2 → 1')
+      }
       extra.effect?.(this.local,this.level)
       this.drawExtra(extra.draw)
     }
@@ -249,12 +321,16 @@ export class Match {
     this.me.asylum.push(c.name)
     c.complete?.(this.local,this.level)
     this.drawExtra(c.completeDraw)
+    if(this.config.rules.exploration&&c.type==='儀式'){
+      this.me.rituals++
+      if(this.me.rituals>=ritualGoal&&this.winner===null)this.objective='禁忌儀式'
+    }
     this.log('完成 '+c.name)
   }
 
   declare(attacks: Unit[], reflect?: Unit, options: Omit<NonNullable<ConstructorParameters<typeof Encounter>[2]>, 'awakening'> = {}) {
     this.require('活動')
-    this.battle = new Encounter(this.local,attacks,{...options,awakening:this.level},
+    this.battle = new Encounter(this.local,attacks,{...options,fullIntercept:this.config.rules.fullIntercept,awakening:this.level},
       reflect && {unit:reflect,timing:this.config.rules.reflection})
     this.advance('宣告侵蝕 '+attacks.length+(reflect?'、自省':''),'交鋒')
   }
@@ -262,13 +338,14 @@ export class Match {
     this.require('交鋒')
     return this.battle!
   }
+  forecast(a:Unit,d?:Unit){return this.combat().forecast(a,d)}
   pair(pairs: [Unit,Unit][]) {
     this.combat().pair(pairs)
     this.log('安定 '+pairs.length)
   }
   compensate(unit?: Unit) {
     this.combat().compensate(unit)
-    this.advance(unit?'代償 '+unit.name:'不代償','交鋒')
+    this.advance(unit?'代償 '+(this.actor?'你':'電腦')+'・'+unit.name+' 污染 +1，SIN −1，安定 +3':'不代償','交鋒')
   }
   react(s: Side, card: Reaction, target: Unit) {
     this.combat().play(s===this.actor?0:1,card,target)
@@ -280,11 +357,13 @@ export class Match {
   }
   resolve() {
     const entry = this.combat().resolveNext()
-    this.log('結算 '+entry.card)
+    this.log('結算 '+entry.card+' → '+entry.target.name+(entry.applied?' '+reactions[entry.card].text:' 失效'))
     return entry
   }
-  finish() {
+  finish(details:string[] = []) {
+    const before=this.seats.map(p=>p.sin)
     const result = this.combat().finish()
+    for(const line of details)this.log(line,before)
     this.battle = undefined
     this.advance('交鋒結算','結束')
     if (this.phase==='結束') {
@@ -306,8 +385,12 @@ export class Match {
     this.refill()
     const card = this.pile.shift()!
     this.resolved.push(card)
-    this.level = whisper(this.local,this.level,ps=>card.effect(ps,this.level),this.config.rules.god)
-    this.advance('低語 '+card.name,'清醒')
+    const level=this.level
+    this.level = whisper(this.local,level,ps=>{
+      card.effect(ps,level)
+      if(this.fullIntercept)this.log('遭遇・'+card.name.split(' ·')[0])
+    },this.config.rules.god, this.fullIntercept?()=>this.log('夢囈・當前玩家'):undefined)
+    this.advance(this.fullIntercept?'低語 '+card.name.split(' ·')[0]+(level>=12?'・完全甦醒':''):'低語 '+card.name,'清醒')
     this.viewed = undefined
     if (this.winner === null) {
       this.active = other(this.active)

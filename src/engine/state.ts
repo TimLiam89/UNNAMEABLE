@@ -59,11 +59,11 @@ export function heal(owner: Player, amount: number, awakening: number) {
 
 // 呼叫端提供本次低語效果，依第 9 節明確指定完全甦醒的批次裁定。
 export function whisper(players: Players, awakening: number,
-  effect: (players: Players) => void, order: 'combined' | 'separate') {
+  effect: (players: Players) => void, order: 'combined' | 'separate', afterDream?:()=>void) {
   if (outcome(players)) return awakening
   effect(players)
   if (outcome(players)) return awakening
-  if (awakening >= 4) lose(players[0], 1)
+  if (awakening >= 4) {lose(players[0], 1); afterDream?.()}
   if (order === 'separate' && outcome(players)) return awakening
   if (awakening >= 12) for (const p of players) lose(p, 3)
   return outcome(players) ? awakening : awakening + 1

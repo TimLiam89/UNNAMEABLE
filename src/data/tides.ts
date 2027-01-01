@@ -2,6 +2,7 @@ import cards from './cards.json'
 import {heal,lose,type Players,type Unit} from '../engine/state'
 import type {ExtraCard} from '../engine/match'
 
+export const bloodThreshold=6
 export const arrivals=[
   {name:'守燈人',type:'人物',cost:2,attack:2,defense:3,mind:2},
   {name:'密考學者',type:'人物',cost:3,attack:2,defense:3,mind:3},
@@ -47,7 +48,7 @@ export const spells:(ExtraCard & {text:string})[]=[
     const c=q.supports.shift()
     if(c)q.asylum.push(c.name)
   }},
-  {name:'血潮祭典',type:'儀式',cost:2,delay:2,text:'兩次己方清醒後，對手失去 4 SIN',complete:([,q])=>lose(q,4)},
+  {name:'血潮祭典',type:'儀式',cost:2,delay:2,accelerateAt:bloodThreshold,text:'倒數 2，入場時對手有 6 枚以上線索則改為 1。完成時對手失去 4 SIN',complete:([,q])=>lose(q,4)},
   {name:'守夜燭陣',type:'儀式',cost:2,delay:1,text:'下次己方清醒，恢復 3 SIN 並全體淨化 1',complete:(ps,n)=>{heal(ps[0],3,n);cleanse(ps)}},
   {name:'凝視深淵',type:'儀式',cost:3,delay:2,text:'兩次己方清醒後，抽 3 張',completeDraw:3},
   {name:'迷航羅盤',type:'遺物',cost:3,text:'每次己方清醒，額外獲得 1 認知',bonus:1},
