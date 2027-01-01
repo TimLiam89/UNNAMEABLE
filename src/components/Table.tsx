@@ -20,7 +20,7 @@ export function Art({id}:{id:number}){
     const col=index%4
     const w=x[col+1]-x[col]-10,h=y[row+1]-y[row]-10
     return <div className="art" aria-hidden="true"><svg width="100%" height="100%" viewBox={[x[col]+5,y[row]+5,w,h].join(' ')} preserveAspectRatio="xMidYMid slice">
-      <image href="/tides.png" width="1254" height="1254"/>
+      <image href="./tides.png" width="1254" height="1254"/>
     </svg></div>
   }
   return <div aria-hidden="true" className="art"><div style={{
