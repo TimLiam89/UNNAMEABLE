@@ -1,0 +1,82 @@
+[
+  {
+    "name": "報社記者",
+    "type": "人物",
+    "cost": 1,
+    "attack": 1,
+    "defense": 2,
+    "mind": 2
+  },
+  {
+    "name": "老練的警探",
+    "type": "人物",
+    "cost": 2,
+    "attack": 2,
+    "defense": 3,
+    "mind": 3
+  },
+  {
+    "name": "精神科醫師",
+    "type": "人物",
+    "cost": 3,
+    "attack": 1,
+    "defense": 4,
+    "mind": 3
+  },
+  {
+    "name": "大學教授",
+    "type": "人物",
+    "cost": 3,
+    "attack": 3,
+    "defense": 3,
+    "mind": 3
+  },
+  {
+    "name": "神祕學調查員",
+    "type": "人物",
+    "cost": 4,
+    "attack": 4,
+    "defense": 4,
+    "mind": 3
+  },
+  {
+    "name": "狂熱信徒",
+    "type": "人物",
+    "cost": 1,
+    "attack": 2,
+    "defense": 1,
+    "mind": 2
+  },
+  {
+    "name": "低語的肉塊",
+    "type": "異常",
+    "cost": 2,
+    "attack": 4,
+    "defense": 1,
+    "mind": 2
+  },
+  {
+    "name": "無面的訪客",
+    "type": "異常",
+    "cost": 3,
+    "attack": 5,
+    "defense": 1,
+    "mind": 2
+  },
+  {
+    "name": "深海祭司",
+    "type": "人物",
+    "cost": 3,
+    "attack": 4,
+    "defense": 2,
+    "mind": 3
+  },
+  {
+    "name": "深潛者",
+    "type": "異常",
+    "cost": 4,
+    "attack": 5,
+    "defense": 3,
+    "mind": 3
+  }
+]

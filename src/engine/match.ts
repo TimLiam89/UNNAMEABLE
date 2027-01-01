@@ -1,0 +1,318 @@
+import {allUnits as cards,entry,reactions} from '../data/tides'
+import { Encounter } from './encounter'
+import { lose, outcome, player, whisper } from './state'
+import type { Players, Side, Unit, Reaction } from './state'
+
+type Pair<T> = [T, T]
+type Phase = '清醒' | '抽牌' | '活動' | '交鋒' | '結束' | '低語' | '終局'
+type Effect = (players: Players, awakening: number) => void
+export type Whisper = { name: string, effect: Effect }
+export type ExtraCard = {
+  name: string
+  type: '事件' | '儀式' | '遺物'
+  cost: number
+  sinCost?: number
+  effect?: Effect
+  complete?: Effect
+  delay?: number
+  draw?: number
+  completeDraw?: number
+  bonus?: number
+  onWake?: Effect
+}
+export type Settings = {
+  decks: Pair<string[]>
+  whispers: Whisper[]
+  contacts: Pair<'亞瑟' | '伊萊亞斯'>
+  first: Side | 'random'
+  order: 'fixed' | 'shuffle'
+  random?: () => number
+  extra?: ExtraCard[]
+  rules: {
+    secondBonus?: boolean
+    secondCognition: number
+    extraCognition: 'capped' | 'uncapped'
+    reflection: 'declare' | 'afterCombat'
+    god: 'combined' | 'separate'
+    emptyDraw: number
+    recycle: boolean
+    redraw: boolean
+  }
+  // 呼叫端負責排列同時觸發的效果。
+  hooks?: Partial<Record<'start' | 'end' | 'cleanup', Effect[]>>
+}
+type Log = { turn: number, seat: Side, phase: Phase, action: string, sin: number[], awakening: number }
+
+function seat(deck: string[], cognition: number) {
+  return { ...player([],30,cognition), deck, turns: 0, limit: 0,
+    paid: false }
+}
+function other(s: Side): Side { return s === 0 ? 1 : 0 }
+function indices(input: number[], size: number) {
+  if (new Set(input).size !== input.length ||
+      input.some(i => !Number.isInteger(i) || i < 0 || i >= size)) throw Error('手牌位置無效')
+  return [...input].sort((a,b) => b-a)
+}
+
+export class Match {
+  readonly seats: Pair<ReturnType<typeof seat>>
+  readonly history: Log[] = []
+  readonly resolved: Whisper[] = []
+  private pile: Whisper[]
+  private battle?: Encounter
+  private current: Phase = '清醒'
+  private active: Side
+  private number = 1
+  private level = 0
+  private viewed?: string
+  private redrawn = new Set<Side>()
+
+  constructor(private config: Settings) {
+    const r = config.rules
+    if (![r.secondCognition,r.emptyDraw].every(n => Number.isInteger(n) && n >= 0))
+      throw Error('測試裁定數值無效')
+    const names = new Set([...cards.map(c=>c.name),...Object.keys(reactions)])
+    for (const c of config.extra ?? []) {
+      if (names.has(c.name) || ![c.cost,c.sinCost ?? 0].every(n=>Number.isInteger(n) && n>=0))
+        throw Error('擴充卡資料無效')
+      names.add(c.name)
+    }
+    for (const deck of config.decks) {
+      if (deck.length !== 40 || deck.some(n => !names.has(n) || deck.filter(x=>x===n).length > 3))
+        throw Error('牌組須為 40 張已定義的牌，同名最多 3 張')
+    }
+    if (!config.whispers.length) throw Error('需要低語牌庫')
+    this.active = config.first === 'random' ? (this.random() < .5 ? 0 : 1) : config.first
+    const make = (s: Side) => seat(this.ordered(config.decks[s]), s===this.active ? 0 : r.secondCognition)
+    this.seats = [make(0),make(1)]
+    this.pile = this.ordered(config.whispers)
+    for (const p of this.seats) p.hand.push(...p.deck.splice(0,5))
+    this.log('開局')
+  }
+
+  private random() { return (this.config.random ?? Math.random)() }
+  private ordered<T>(source: T[]) {
+    const copy = [...source]
+    if (this.config.order === 'shuffle') {
+      for (let i=copy.length-1;i>0;i--) {
+        const j = Math.floor(this.random()*(i+1))
+        ;[copy[i],copy[j]] = [copy[j],copy[i]]
+      }
+    }
+    return copy
+  }
+
+  get turn() { return this.number }
+  get awakening() { return this.level }
+  get actor() { return this.active }
+  get phase() { return this.current }
+  get stage() { return this.battle?.stage }
+  get priority() {
+    const local = this.battle?.turn
+    return local == null ? null : local === 0 ? this.active : other(this.active)
+  }
+  get winner() {
+    const result = outcome(this.seats)
+    if (result === 'attacker') return 0
+    if (result === 'defender') return 1
+    return result
+  }
+  private get me() { return this.seats[this.active] }
+  private get local(): Players { return [this.me,this.seats[other(this.active)]] }
+  private log(action: string) {
+    this.history.push({turn:this.turn, seat:this.actor, phase:this.phase, action,
+      sin:this.seats.map(p=>p.sin), awakening:this.level})
+  }
+  private require(phase: Phase) {
+    if (this.current !== phase || this.winner !== null) throw Error('目前階段不可執行')
+  }
+  private advance(action: string, next: Phase) {
+    this.log(action)
+    if (this.winner !== null) {
+      this.current = '終局'
+      this.log(this.winner === 'draw' ? '平手' : '座位 ' + this.winner + ' 勝利')
+    } else this.current = next
+  }
+  private hooks(key: 'start'|'end'|'cleanup') {
+    for (const effect of this.config.hooks?.[key] ?? []) {
+      if (this.winner !== null) break
+      effect(this.local,this.level)
+    }
+  }
+
+  redraw(s: Side, positions: number[]) {
+    this.require('清醒')
+    if (this.turn !== 1 || !this.config.rules.redraw || this.redrawn.has(s)) throw Error('不可換牌')
+    const p = this.seats[s]
+    const returned = indices(positions,5).map(i=>p.hand.splice(i,1)[0])
+    p.hand.push(...p.deck.splice(0,returned.length))
+    p.deck = this.ordered([...p.deck,...returned])
+    this.redrawn.add(s)
+    this.log('座位 ' + s + ' 換牌 ' + returned.length)
+  }
+
+  private refill() {
+    if (!this.pile.length) {
+      if (!this.config.rules.recycle) throw Error('低語耗盡，需另行裁定')
+      this.pile = this.ordered(this.resolved.splice(0))
+    }
+  }
+  peek(s: Side) { return s === this.active && this.phase !== '終局' ? this.viewed : undefined }
+  wake() {
+    this.require('清醒')
+    const arthur = this.config.contacts[this.actor] === '亞瑟'
+    if (arthur) this.refill()
+    this.viewed = arthur ? this.pile[0].name : undefined
+    for (const p of this.seats) p.paid = false
+    const p = this.me
+    p.limit = Math.min(++p.turns,8)
+    p.cognition = p.limit
+    if(this.config.rules.secondBonus && (this.turn===2 || this.turn===6)){
+      p.cognition++
+      this.log('後攻補償 +1 認知')
+    }
+    for (const c of p.field) { c.tapped = false; c.fresh = false }
+    for(const card of [...p.supports]){
+      if(this.winner!==null) break
+      if(card.delay!==undefined){
+        if(--card.delay<=0) this.complete(p.supports.indexOf(card))
+      }else if(card.onWake||card.bonus){
+        if(card.bonus && this.config.rules.extraCognition==='uncapped')p.cognition+=card.bonus
+        card.onWake?.(this.local,this.level)
+        this.log('遺物 '+card.name)
+      }
+    }
+    this.hooks('start')
+    this.advance('清醒','抽牌')
+  }
+  draw() {
+    this.require('抽牌')
+    if (this.turn === 1) return this.advance('先攻跳抽','活動')
+    const name = this.me.deck.shift()
+    if (name !== undefined) this.me.hand.push(name)
+    else lose(this.me,this.config.rules.emptyDraw)
+    this.advance(name === undefined ? '空抽' : '抽牌','活動')
+  }
+
+  private drawExtra(count=0){
+    for(let i=0;i<count && this.winner===null;i++){
+      const name=this.me.deck.shift()
+      if(name===undefined)lose(this.me,this.config.rules.emptyDraw)
+      else this.me.hand.push(name)
+    }
+  }
+  play(name: string) {
+    this.require('活動')
+    const p = this.me
+    const i = p.hand.indexOf(name)
+    const unit = cards.find(c=>c.name===name)
+    const extra = this.config.extra?.find(c=>c.name===name)
+    const cost = unit?.cost ?? extra?.cost
+    const sin = extra?.sinCost ?? 0
+    if (i<0 || cost === undefined || cost>p.cognition || sin>p.sin) throw Error('卡牌或費用無效')
+    if (unit && p.field.length>=5) throw Error('人物與異常已滿')
+    if (extra && extra.type!=='事件' && p.supports.length>=3) throw Error('儀式與遺物已滿')
+    p.hand.splice(i,1)
+    p.cognition -= cost
+    if (sin) {
+      lose(p,sin)
+      if (!p.sin) return this.advance('支付 SIN 致死','活動')
+      if (!p.paid && this.config.contacts[this.actor]==='伊萊亞斯') {
+        if (this.config.rules.extraCognition==='uncapped' || p.cognition<p.limit) p.cognition++
+      }
+      p.paid = true
+    }
+    if (unit) {
+      const c={...unit,tapped:false,fresh:true,pollution:0}
+      p.field.push(c)
+      entry[name]?.run(this.local,this.level,c)
+    }
+    if (extra) {
+      if (extra.type==='事件') p.asylum.push(name)
+      else p.supports.push({...extra})
+      extra.effect?.(this.local,this.level)
+      this.drawExtra(extra.draw)
+    }
+    this.advance('打出 '+name,'活動')
+  }
+
+  ritual(index: number) {
+    this.require('活動')
+    const c = this.me.supports[index]
+    if (c?.type !== '儀式' || !c.complete || c.delay!==undefined) throw Error('無可執行的儀式')
+    this.complete(index)
+    this.advance('執行儀式','活動')
+  }
+  private complete(index:number){
+    const c=this.me.supports[index]
+    this.me.supports.splice(index,1)
+    this.me.asylum.push(c.name)
+    c.complete?.(this.local,this.level)
+    this.drawExtra(c.completeDraw)
+    this.log('完成 '+c.name)
+  }
+
+  declare(attacks: Unit[], reflect?: Unit, options: Omit<NonNullable<ConstructorParameters<typeof Encounter>[2]>, 'awakening'> = {}) {
+    this.require('活動')
+    this.battle = new Encounter(this.local,attacks,{...options,awakening:this.level},
+      reflect && {unit:reflect,timing:this.config.rules.reflection})
+    this.advance('宣告侵蝕 '+attacks.length+(reflect?'、自省':''),'交鋒')
+  }
+  private combat() {
+    this.require('交鋒')
+    return this.battle!
+  }
+  pair(pairs: [Unit,Unit][]) {
+    this.combat().pair(pairs)
+    this.log('安定 '+pairs.length)
+  }
+  compensate(unit?: Unit) {
+    this.combat().compensate(unit)
+    this.advance(unit?'代償 '+unit.name:'不代償','交鋒')
+  }
+  react(s: Side, card: Reaction, target: Unit) {
+    this.combat().play(s===this.actor?0:1,card,target)
+    this.log('座位 '+s+' 打出 '+card)
+  }
+  pass(s: Side) {
+    this.combat().pass(s===this.actor?0:1)
+    this.log('座位 '+s+' 放棄')
+  }
+  resolve() {
+    const entry = this.combat().resolveNext()
+    this.log('結算 '+entry.card)
+    return entry
+  }
+  finish() {
+    const result = this.combat().finish()
+    this.battle = undefined
+    this.advance('交鋒結算','結束')
+    if (this.phase==='結束') {
+      this.hooks('end')
+      this.hooks('cleanup')
+      this.advance('回合末效果','結束')
+    }
+    return result
+  }
+  end(discard: number[] = []) {
+    this.require('結束')
+    const p = this.me
+    if (discard.length !== Math.max(0,p.hand.length-7)) throw Error('須棄至七張')
+    for (const i of indices(discard,p.hand.length)) p.asylum.push(p.hand.splice(i,1)[0])
+    this.advance('棄牌 '+discard.length,'低語')
+  }
+  whisper() {
+    this.require('低語')
+    this.refill()
+    const card = this.pile.shift()!
+    this.resolved.push(card)
+    this.level = whisper(this.local,this.level,ps=>card.effect(ps,this.level),this.config.rules.god)
+    this.advance('低語 '+card.name,'清醒')
+    this.viewed = undefined
+    if (this.winner === null) {
+      this.active = other(this.active)
+      this.number++
+    }
+  }
+}
+
